@@ -15,16 +15,16 @@
 <body class="flex flex-col items-center justify-center min-h-screen">
 
     <div id="setup-screen">
-        <h1 class="text-3xl font-bold mb-8 text-center px-6">Smart Navigation Setup</h1>
-        <button id="activate-btn" class="bg-red-600 animate-bounce text-white font-extrabold py-8 px-12 rounded-full text-2xl shadow-2xl border-4 border-white">
-            ALLOW MICROPHONE
+        <h1 class="text-3xl font-bold mb-8 text-center px-6">NavAssist Setup</h1>
+        <button id="activate-btn" class="bg-red-600 text-white font-extrabold py-8 px-12 rounded-full text-2xl shadow-2xl border-4 border-white">
+            ALLOW SENSORS
         </button>
-        <p class="mt-8 text-gray-400 text-center px-10">You must click the red button and select "Allow" to use voice commands.</p>
+        <p class="mt-8 text-gray-400 text-center px-10">Tap the red button to enable voice and compass.</p>
     </div>
 
     <div id="visual-feedback" class="hidden pulse-ring"></div>
     <main class="z-10 text-center p-8 pointer-events-none">
-        <div id="mic-bg" class="w-32 h-32 bg-gray-900 rounded-full flex items-center justify-center mx-auto border-4 border-blue-500 mb-10">
+        <div class="w-32 h-32 bg-gray-900 rounded-full flex items-center justify-center mx-auto border-4 border-blue-500 mb-10">
             <span id="status-icon" class="text-5xl">🎤</span>
         </div>
         <h1 class="text-5xl font-extrabold mb-4">NavAssist</h1>
@@ -32,12 +32,14 @@
     </main>
 
     <script>
+        // NAVIGATION DATA (Add more rooms here)
         const mapData = {
             nodes: {
                 'lobby': { name: 'Main Lobby', angle: 0 },
-                'cse': { name: 'C S E Lab', angle: 270 }
+                'cse': { name: 'C S E Lab', angle: 270 },
+                'library': { name: 'Library', angle: 90 }
             },
-            graph: { 'lobby': { 'cse': 10 }, 'cse': { 'lobby': 10 } }
+            graph: { 'lobby': { 'cse': 10, 'library': 15 } }
         };
 
         let currentPos = 'lobby';
@@ -51,34 +53,33 @@
             synth.speak(msg);
         }
 
-        // --- FORCED PERMISSION LOGIC ---
+        function vibrate(ms) {
+            if (navigator.vibrate) navigator.vibrate(ms);
+        }
+
+        // ACTIVATION SCRIPT
         document.getElementById('activate-btn').onclick = function() {
-            // Request Mic
-            navigator.mediaDevices.getUserMedia({ audio: true })
-                .then(function(stream) {
-                    // Request Orientation (iOS/Modern Android)
-                    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-                        DeviceOrientationEvent.requestPermission();
-                    }
-                    
-                    document.getElementById('setup-screen').style.display = 'none';
-                    speak("System active. Tap once to speak, or hold to hear location.");
-                })
-                .catch(function(err) {
-                    alert("Please allow microphone access in settings: " + err);
-                });
+            navigator.mediaDevices.getUserMedia({ audio: true }).then(() => {
+                if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+                    DeviceOrientationEvent.requestPermission();
+                }
+                document.getElementById('setup-screen').style.display = 'none';
+                vibrate(200);
+                speak("System active. Tap once to speak, or hold to hear location.");
+            }).catch(err => alert("Error: " + err));
         };
 
-        // --- COMPASS ---
+        // COMPASS HARDWARE
         window.addEventListener('deviceorientationabsolute', (e) => {
             if (e.alpha !== null) userHeading = e.alpha;
         }, true);
 
-        // --- SPEECH RECOGNITION ---
+        // SPEECH RECOGNITION
         const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
         const recognition = new Speech();
 
         recognition.onstart = () => {
+            vibrate(100); // Buzz when listening starts
             document.getElementById('visual-feedback').classList.remove('hidden');
             document.getElementById('status-text').innerText = "Listening...";
         };
@@ -89,22 +90,24 @@
                 let diff = (270 - userHeading + 360) % 360;
                 if (diff > 180) diff -= 360;
                 let direction = diff > 0 ? "right" : "left";
-                speak(`Turn ${direction} ${Math.abs(Math.round(diff))} degrees and walk 15 steps.`);
+                speak(`Turn ${direction} ${Math.abs(Math.round(diff))} degrees and walk 10 steps.`);
             } else {
-                speak("Try saying: Go to C S E Lab");
+                speak("I didn't catch that. Say: Go to C S E Lab");
             }
         };
 
         recognition.onend = () => {
+            vibrate([50, 50, 50]); // Triple buzz when finished
             document.getElementById('visual-feedback').classList.add('hidden');
             document.getElementById('status-text').innerText = "Ready: Tap Screen";
         };
 
-        // --- TOUCH CONTROLS ---
+        // GESTURE CONTROLS
         let holdTimer;
         document.body.addEventListener('touchstart', (e) => {
             holdTimer = setTimeout(() => {
-                speak(`Current location: ${mapData.nodes[currentPos].name}. Heading ${Math.round(userHeading)} degrees.`);
+                vibrate(300); // Long buzz for location check
+                speak(`Current location: ${mapData.nodes[currentPos].name}. Facing ${Math.round(userHeading)} degrees.`);
             }, 1000);
         });
 

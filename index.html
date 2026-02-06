@@ -29,27 +29,27 @@
         </div>
         <h1 class="text-5xl font-extrabold mb-4">NavAssist</h1>
         <p id="status-text" class="text-2xl text-blue-400 font-medium">Ready: Tap Screen</p>
+        <p id="loc-display" class="mt-4 text-gray-500">Location: Main Lobby</p>
     </main>
 
     <script>
-        // NAVIGATION DATA (Add more rooms here)
+        // --- DATA & STATE ---
         const mapData = {
-            nodes: {
-                'lobby': { name: 'Main Lobby', angle: 0 },
-                'cse': { name: 'C S E Lab', angle: 270 },
-                'library': { name: 'Library', angle: 90 }
-            },
-            graph: { 'lobby': { 'cse': 10, 'library': 15 } }
+            'lobby': { name: 'Main Lobby', angle: 0 },
+            'cse': { name: 'C S E Lab', angle: 270 },
+            'library': { name: 'Library', angle: 90 },
+            'canteen': { name: 'Canteen', angle: 180 },
+            'exit': { name: 'Main Exit', angle: 0 }
         };
 
-        let currentPos = 'lobby';
         let userHeading = 0;
+        let currentPos = 'lobby'; 
         const synth = window.speechSynthesis;
 
         function speak(text) {
             synth.cancel();
             const msg = new SpeechSynthesisUtterance(text);
-            msg.rate = 0.9;
+            msg.rate = 1.0;
             synth.speak(msg);
         }
 
@@ -57,63 +57,83 @@
             if (navigator.vibrate) navigator.vibrate(ms);
         }
 
-        // ACTIVATION SCRIPT
-        document.getElementById('activate-btn').onclick = function() {
-            navigator.mediaDevices.getUserMedia({ audio: true }).then(() => {
-                if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-                    DeviceOrientationEvent.requestPermission();
-                }
-                document.getElementById('setup-screen').style.display = 'none';
-                vibrate(200);
-                speak("System active. Tap once to speak, or hold to hear location.");
-            }).catch(err => alert("Error: " + err));
-        };
-
-        // COMPASS HARDWARE
+        // --- SENSORS ---
         window.addEventListener('deviceorientationabsolute', (e) => {
             if (e.alpha !== null) userHeading = e.alpha;
         }, true);
 
-        // SPEECH RECOGNITION
+        // --- SPEECH RECOGNITION ---
         const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
         const recognition = new Speech();
+        recognition.continuous = false;
+        recognition.lang = 'en-US';
 
         recognition.onstart = () => {
-            vibrate(100); // Buzz when listening starts
+            vibrate(100);
             document.getElementById('visual-feedback').classList.remove('hidden');
             document.getElementById('status-text').innerText = "Listening...";
         };
 
         recognition.onresult = (event) => {
             const input = event.results[0][0].transcript.toLowerCase();
-            if (input.includes("cse")) {
-                let diff = (270 - userHeading + 360) % 360;
+            let target = null;
+
+            // 1. Check for "Where am I"
+            if (input.includes("where") || input.includes("location") || input.includes("status")) {
+                speak(`You are at the ${mapData[currentPos].name}. Facing ${Math.round(userHeading)} degrees.`);
+                return;
+            }
+
+            // 2. Check for "I am in [Room]" (Manual Location Update)
+            if (input.includes("i am in") || input.includes("start at")) {
+                if (input.includes("library")) currentPos = 'library';
+                else if (input.includes("canteen")) currentPos = 'canteen';
+                else if (input.includes("cse") || input.includes("lab")) currentPos = 'cse';
+                else if (input.includes("lobby")) currentPos = 'lobby';
+                
+                document.getElementById('loc-display').innerText = "Location: " + mapData[currentPos].name;
+                speak(`Starting point updated to ${mapData[currentPos].name}.`);
+                return;
+            }
+
+            // 3. Navigation Commands
+            if (input.includes("cse") || input.includes("lab")) target = 'cse';
+            else if (input.includes("lib")) target = 'library';
+            else if (input.includes("can")) target = 'canteen';
+            else if (input.includes("exit") || input.includes("out")) target = 'exit';
+
+            if (target) {
+                let targetAngle = mapData[target].angle;
+                let diff = (targetAngle - userHeading + 360) % 360;
                 if (diff > 180) diff -= 360;
+                
                 let direction = diff > 0 ? "right" : "left";
-                speak(`Turn ${direction} ${Math.abs(Math.round(diff))} degrees and walk 10 steps.`);
+                speak(`Target ${mapData[target].name}. Turn ${direction} ${Math.abs(Math.round(diff))} degrees.`);
+                vibrate([100, 50, 100]);
             } else {
-                speak("I didn't catch that. Say: Go to C S E Lab");
+                speak("I heard " + input + ". Please say a room name.");
             }
         };
 
         recognition.onend = () => {
-            vibrate([50, 50, 50]); // Triple buzz when finished
             document.getElementById('visual-feedback').classList.add('hidden');
             document.getElementById('status-text').innerText = "Ready: Tap Screen";
         };
 
-        // GESTURE CONTROLS
-        let holdTimer;
-        document.body.addEventListener('touchstart', (e) => {
-            holdTimer = setTimeout(() => {
-                vibrate(300); // Long buzz for location check
-                speak(`Current location: ${mapData.nodes[currentPos].name}. Facing ${Math.round(userHeading)} degrees.`);
-            }, 1000);
-        });
+        // --- BUTTONS & TOUCH ---
+        document.getElementById('activate-btn').onclick = function() {
+            if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+                DeviceOrientationEvent.requestPermission();
+            }
+            document.getElementById('setup-screen').style.display = 'none';
+            vibrate(200);
+            speak("System active. Tap anywhere and say a room name.");
+        };
 
-        document.body.addEventListener('touchend', () => {
-            clearTimeout(holdTimer);
-            if (!synth.speaking) recognition.start();
+        document.body.addEventListener('click', () => {
+            if (!synth.speaking) {
+                recognition.start();
+            }
         });
     </script>
 </body>
